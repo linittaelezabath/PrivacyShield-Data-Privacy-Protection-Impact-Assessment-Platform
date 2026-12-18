@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import streamlit as st
+import pandas as pd
+
+from config import ROLE_PERMISSIONS
+from database.db import session_scope
+from services.auth import write_audit
+from services.compliance_engine import (
+    list_requirements, compliance_score, update_requirement,
+)
+from services.report_generator import pdf_gdpr_report
+
+STATUSES = ["Not Assessed", "Compliant", "Partially Compliant", "Not Compliant", "Not Applicable"]
+
+
+def render(user: dict) -> None:
+    st.header("GDPR Compliance")
+    st.caption("Mapped to Regulation (EU) 2016/679. Assessment date: 2026-12-18. "
+               "Applicability depends on whether the organisation offers goods/services to, or monitors, individuals in the EU.")
+
+    with session_scope() as session:
+        reqs = list_requirements(session, "GDPR")
+        score = compliance_score(session, "GDPR")
+        st.metric("GDPR compliance score", f"{score}%")
+
+        df = pd.DataFrame([{
+            "ID": r.requirement_id, "Article": r.article_or_section,
+            "Requirement": r.title, "Applicability": r.applicability,
+            "Status": r.status, "Evidence": r.evidence, "Gap": r.gap,
+            "Remediation": r.remediation,
+        } for r in reqs])
+        st.dataframe(df, width="stretch", hide_index=True)
+
+        st.download_button(
+            "Download GDPR compliance PDF",
+            data=pdf_gdpr_report([{
+                "requirement_id": r.requirement_id,
+                "article_or_section": r.article_or_section,
+                "title": r.title, "status": r.status,
+                "gap": r.gap, "remediation": r.remediation,
+            } for r in reqs]),
+            file_name="gdpr_compliance_report.pdf",
+            mime="application/pdf",
+        )
+
+        if "write" not in ROLE_PERMISSIONS.get(user["role"], set()):
+            return
+
+        st.subheader("Update requirement assessment")
+        ids = [r.requirement_id for r in reqs]
+        selected = st.selectbox("Requirement", ids, key="gdpr_req_select")
+        req = next(r for r in reqs if r.requirement_id == selected)
+        status = st.selectbox("Status", STATUSES, index=STATUSES.index(req.status),
+                              key=f"gdpr_status_{selected}")
+        evidence = st.text_area("Evidence", value=req.evidence, key=f"gdpr_ev_{selected}")
+        gap = st.text_area("Identified gap", value=req.gap, key=f"gdpr_gap_{selected}")
+        remediation = st.text_area("Recommended remediation", value=req.remediation,
+                                   key=f"gdpr_rem_{selected}")
+        if st.button("Update GDPR requirement"):
+            previous_status = req.status
+            with session_scope() as ws:
+                update_requirement(ws, selected, status=status, evidence=evidence,
+                                   gap=gap, remediation=remediation)
+                write_audit(user["username"], "UPDATE", "ComplianceRequirement", selected,
+                            previous_value={"status": previous_status}, new_value={"status": status})
+            st.success("Requirement updated.")
+            st.rerun()

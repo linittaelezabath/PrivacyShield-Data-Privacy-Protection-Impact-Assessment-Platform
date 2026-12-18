@@ -1,0 +1,8 @@
+{
+  "_note": "Fictional demo data. The same records are loaded automatically by database/seed.py on first launch.",
+  "organisation": "Acme Fintech (fictional)",
+  "data_assets": ["Customer KYC records", "Payment transaction data", "Marketing contact list", "Customer support tickets"],
+  "vendors": ["SecureKYC Services Pvt Ltd"],
+  "breach_incidents": ["INC-2026-001"],
+  "demo_users": ["admin", "analyst", "auditor"]
+}
